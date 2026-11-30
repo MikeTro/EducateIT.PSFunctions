@@ -27,57 +27,40 @@ Describe 'Register-EitLicense' `
 {
     InModuleScope EducateIT.PSFunctions `
     {
-        BeforeEach `
-        {
-            $script:TestApplication = 'C:\Program Files\EducateIT\Test\Test.exe'
-            $script:TempOutputPath = 'C:\Temp\stdout.tmp'
-            $script:TempErrorPath = 'C:\Temp\stderr.tmp'
-            $script:NewTemporaryFileCallCount = 0
+        BeforeEach {
+            $script:TestApplication = Join-Path $TestDrive 'Test Application.exe'
+            [System.IO.File]::WriteAllText($script:TestApplication, '')
 
-            Mock Test-Path `
-            {
-                return $true
+            $script:ProcessExitCode = 0
+            $script:ProcessError = $null
+            $script:ProcessStandardOutput = 'Standard output'
+            $script:ProcessStandardError = ''
+            $script:TempOutputPath = $null
+            $script:TempErrorPath = $null
+            $script:OutputFileExisted = $false
+            $script:ErrorFileExisted = $false
+
+            Mock Start-Process {
+                $script:TempOutputPath = $RedirectStandardOutput
+                $script:TempErrorPath = $RedirectStandardError
+                $script:OutputFileExisted = [System.IO.File]::Exists($RedirectStandardOutput)
+                $script:ErrorFileExisted = [System.IO.File]::Exists($RedirectStandardError)
+
+                if ($script:ProcessError) {
+                    throw $script:ProcessError
+                }
+
+                [System.IO.File]::WriteAllText($RedirectStandardOutput, $script:ProcessStandardOutput)
+                [System.IO.File]::WriteAllText($RedirectStandardError, $script:ProcessStandardError)
+                [pscustomobject]@{ ExitCode = $script:ProcessExitCode }
             }
+        }
 
-            Mock New-TemporaryFile `
-            {
-                if ($script:NewTemporaryFileCallCount -eq 0)
-                {
-                    $script:NewTemporaryFileCallCount++
-
-                    return [pscustomobject]@{
-                        FullName = $script:TempOutputPath
-                    }
+        AfterEach {
+            foreach ($tempPath in $script:TempOutputPath, $script:TempErrorPath) {
+                if ($tempPath) {
+                    [System.IO.File]::Delete($tempPath)
                 }
-
-                $script:NewTemporaryFileCallCount++
-
-                return [pscustomobject]@{
-                    FullName = $script:TempErrorPath
-                }
-            }
-
-            Mock Remove-Item `
-            {
-            }
-
-            Mock Get-Content `
-            {
-                param(
-                    $LiteralPath
-                )
-
-                if ($LiteralPath -eq $script:TempOutputPath)
-                {
-                    return 'Standard output'
-                }
-
-                if ($LiteralPath -eq $script:TempErrorPath)
-                {
-                    return ''
-                }
-
-                return ''
             }
         }
 
@@ -86,13 +69,6 @@ Describe 'Register-EitLicense' `
         {
             It 'activates the application successfully' `
             {
-                Mock Start-Process `
-                {
-                    return [pscustomobject]@{
-                        ExitCode = 0
-                    }
-                }
-
                 $result = Register-EitLicense `
                     -Application $script:TestApplication `
                     -Activate `
@@ -120,13 +96,6 @@ Describe 'Register-EitLicense' `
 
             It 'passes the correct activation argument to Start-Process' `
             {
-                Mock Start-Process `
-                {
-                    return [pscustomobject]@{
-                        ExitCode = 0
-                    }
-                }
-
                 Register-EitLicense `
                     -Application $script:TestApplication `
                     -Activate `
@@ -182,13 +151,6 @@ Describe 'Register-EitLicense' `
         {
             It 'reactivates the application successfully' `
             {
-                Mock Start-Process `
-                {
-                    return [pscustomobject]@{
-                        ExitCode = 0
-                    }
-                }
-
                 $result = Register-EitLicense `
                     -Application $script:TestApplication `
                     -Reactivate
@@ -209,13 +171,6 @@ Describe 'Register-EitLicense' `
 
             It 'passes the correct reactivation argument to Start-Process' `
             {
-                Mock Start-Process `
-                {
-                    return [pscustomobject]@{
-                        ExitCode = 0
-                    }
-                }
-
                 Register-EitLicense `
                     -Application $script:TestApplication `
                     -Reactivate |
@@ -315,29 +270,10 @@ Describe 'Register-EitLicense' `
         {
             It 'returns an error when the application does not exist' `
             {
-                Mock Test-Path `
-                {
-                    param(
-                        $LiteralPath
-                    )
-
-                    if ($LiteralPath -eq 'C:\Missing\Application.exe')
-                    {
-                        return $false
-                    }
-
-                    return $true
-                }
-
-                Mock Start-Process `
-                {
-                    return [pscustomobject]@{
-                        ExitCode = 0
-                    }
-                }
+                $missingApplication = Join-Path $TestDrive 'Missing Application.exe'
 
                 $result = Register-EitLicense `
-                    -Application 'C:\Missing\Application.exe' `
+                    -Application $missingApplication `
                     -Reactivate
 
                 $result.Success |
@@ -356,12 +292,7 @@ Describe 'Register-EitLicense' `
         {
             It 'returns an error when the application returns a non-zero exit code' `
             {
-                Mock Start-Process `
-                {
-                    return [pscustomobject]@{
-                        ExitCode = 10
-                    }
-                }
+                $script:ProcessExitCode = 10
 
                 $result = Register-EitLicense `
                     -Application $script:TestApplication `
@@ -380,31 +311,9 @@ Describe 'Register-EitLicense' `
 
             It 'includes StandardError in the returned error message' `
             {
-                Mock Start-Process `
-                {
-                    return [pscustomobject]@{
-                        ExitCode = 1
-                    }
-                }
-
-                Mock Get-Content `
-                {
-                    param(
-                        $LiteralPath
-                    )
-
-                    if ($LiteralPath -eq $script:TempOutputPath)
-                    {
-                        return ''
-                    }
-
-                    if ($LiteralPath -eq $script:TempErrorPath)
-                    {
-                        return 'Found no valid subscription code in the settings'
-                    }
-
-                    return ''
-                }
+                $script:ProcessExitCode = 1
+                $script:ProcessStandardOutput = ''
+                $script:ProcessStandardError = 'Found no valid subscription code in the settings'
 
                 $result = Register-EitLicense `
                     -Application $script:TestApplication `
@@ -423,31 +332,8 @@ Describe 'Register-EitLicense' `
 
             It 'does not fail when StandardError contains text and ExitCode is zero' `
             {
-                Mock Start-Process `
-                {
-                    return [pscustomobject]@{
-                        ExitCode = 0
-                    }
-                }
-
-                Mock Get-Content `
-                {
-                    param(
-                        $LiteralPath
-                    )
-
-                    if ($LiteralPath -eq $script:TempOutputPath)
-                    {
-                        return 'Operation successful'
-                    }
-
-                    if ($LiteralPath -eq $script:TempErrorPath)
-                    {
-                        return 'This is only a warning'
-                    }
-
-                    return ''
-                }
+                $script:ProcessStandardOutput = 'Operation successful'
+                $script:ProcessStandardError = 'This is only a warning'
 
                 $result = Register-EitLicense `
                     -Application $script:TestApplication `
@@ -466,10 +352,7 @@ Describe 'Register-EitLicense' `
 
             It 'handles a Start-Process exception' `
             {
-                Mock Start-Process `
-                {
-                    throw 'Unable to start process'
-                }
+                $script:ProcessError = 'Unable to start process'
 
                 $result = Register-EitLicense `
                     -Application $script:TestApplication `
@@ -484,31 +367,13 @@ Describe 'Register-EitLicense' `
 			
 			It 'handles Raptor V4.48.0 license errors written to StandardOutput' `
 			{
-				Mock Start-Process `
-				{
-					return [pscustomobject]@{
-						ExitCode = 9
-					}
-				}
-
-				Mock Get-Content `
-				{
-					param(
-						$LiteralPath
-					)
-
-					if ($LiteralPath -eq $script:TempOutputPath)
-					{
-						return @'
+				$script:ProcessExitCode = 9
+				$script:ProcessStandardOutput = @'
 EducateIT Raptor V4.48.0 - License System
 Found no valid subscription code in the settings.
 EducateIT Raptor V4.48.0 - Service Error
 The license system reported an error.
 '@
-					}
-
-					return ''
-				}
 
 				$result = Register-EitLicense `
 					-Application $script:TestApplication `
@@ -536,73 +401,47 @@ The license system reported an error.
 
         Context 'Temporary file cleanup' `
         {
-            It 'creates two temporary files' `
+            It 'creates two temporary files before starting the process' `
             {
-                Mock Start-Process `
-                {
-                    return [pscustomobject]@{
-                        ExitCode = 0
-                    }
-                }
-
                 Register-EitLicense `
                     -Application $script:TestApplication `
                     -Reactivate |
                     Out-Null
 
-                Should -Invoke New-TemporaryFile `
-                    -Times 2 `
-                    -Exactly
+                $script:TempOutputPath | Should -Not -Be $script:TempErrorPath
+                $script:OutputFileExisted | Should -BeTrue
+                $script:ErrorFileExisted | Should -BeTrue
             }
 
 
             It 'removes both temporary files after successful execution' `
             {
-                Mock Start-Process `
-                {
-                    return [pscustomobject]@{
-                        ExitCode = 0
-                    }
-                }
-
-                Register-EitLicense `
+                $result = Register-EitLicense `
                     -Application $script:TestApplication `
-                    -Reactivate |
-                    Out-Null
+                    -Reactivate
 
-                Should -Invoke Remove-Item `
-                    -Times 1 `
-                    -Exactly `
-                    -ParameterFilter `
-                    {
-                        $LiteralPath -eq $script:TempOutputPath
-                    }
-
-                Should -Invoke Remove-Item `
-                    -Times 1 `
-                    -Exactly `
-                    -ParameterFilter `
-                    {
-                        $LiteralPath -eq $script:TempErrorPath
-                    }
+                $result.Success | Should -BeTrue
+                $script:TempOutputPath | Should -Not -BeNullOrEmpty
+                $script:TempErrorPath | Should -Not -BeNullOrEmpty
+                [System.IO.File]::Exists($script:TempOutputPath) | Should -BeFalse
+                [System.IO.File]::Exists($script:TempErrorPath) | Should -BeFalse
             }
 
 
             It 'removes temporary files when Start-Process fails' `
             {
-                Mock Start-Process `
-                {
-                    throw 'Process failure'
-                }
+                $script:ProcessError = 'Process failure'
 
-                Register-EitLicense `
+                $result = Register-EitLicense `
                     -Application $script:TestApplication `
-                    -Reactivate |
-                    Out-Null
+                    -Reactivate
 
-                Should -Invoke Remove-Item `
-                    -Times 2 `
-                    -Exactly
+                $result.Success | Should -BeFalse
+                $result.Message | Should -Match 'Process failure'
+                $script:OutputFileExisted | Should -BeTrue
+                $script:ErrorFileExisted | Should -BeTrue
+                [System.IO.File]::Exists($script:TempOutputPath) | Should -BeFalse
+                [System.IO.File]::Exists($script:TempErrorPath) | Should -BeFalse
             }
         }
 
@@ -611,13 +450,6 @@ The license system reported an error.
         {
             It 'returns all expected properties' `
             {
-                Mock Start-Process `
-                {
-                    return [pscustomobject]@{
-                        ExitCode = 0
-                    }
-                }
-
                 $result = Register-EitLicense `
                     -Application $script:TestApplication `
                     -Reactivate
@@ -647,13 +479,6 @@ The license system reported an error.
 
             It 'returns exactly seven result properties' `
             {
-                Mock Start-Process `
-                {
-                    return [pscustomobject]@{
-                        ExitCode = 0
-                    }
-                }
-
                 $result = Register-EitLicense `
                     -Application $script:TestApplication `
                     -Reactivate
@@ -665,16 +490,6 @@ The license system reported an error.
 		
 		Context 'ProxyServer parameter' `
 		{
-			BeforeEach `
-			{
-				Mock Start-Process `
-				{
-					return [pscustomobject]@{
-						ExitCode = 0
-					}
-				}
-			}
-
 			It 'passes the proxy argument during reactivation' `
 			{
 				$result = Register-EitLicense `
