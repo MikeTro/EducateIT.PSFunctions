@@ -2,7 +2,7 @@
 # EducateITServerInformation.ps1
 # ===========================================================================
 # (c)2026 by EducateIT GmbH. http://educateit.ch/ info@educateit.ch
-# Version 1.3
+# Version 1.4
 #
 # Get the Versions from the executables
 # History:
@@ -12,6 +12,7 @@
 #
 #	V1.2 - 12.12.2023 - M.Trojahn - only use remoting if it is required in function Get-EitServerServiceInfo
 #	V1.3 - 18.03.2026 - M.Trojahn - Replace New-TemporaryFile by Get-Item ([System.IO.Path]::GetTempFilename()) for PS7 compatibility
+#   V1.4 - 27.11.2026 - M.Trojahn - Support license JSON with or without a Raptor version banner in function Get-EitServerServiceInfo
 # ===========================================================================
 
 
@@ -138,133 +139,155 @@ function Get-EitDirectoryScannerServiceVersion {
 }
 
 
-
 function Get-EitServerServiceInfo
 {
-<#
- .Synopsis
-		Get info about an EducateIT Server Service
-    .Description
-		Use this function to get the Versin & License Information from a EducateIT Server Service
-	
-	.Parameter ComputerName
-		the computer name
-		
-	.Parameter Name
-		the name of the service
-		
-	.Parameter ServerExePath
-		the path to the server executable, for example "C:\Program Files\EducateIT\RaptorServer\RaptorServer.exe"	
-		
-	.EXAMPLE
-		Get-EitServerServiceInfo -Name "RaptorServer" -ServerExePath "C:\Program Files\EducateIT\Raptor\Raptor.exe"
-		
-	.OUTPUTS
-		ComputerName   	: RAPTOR19
-		Name			: Raptor
-		ProductName    	: Raptor
-		ProductVersion 	: 4.10.2
-		LicensedTo     	: n/a
-		ValidLicense   	: True
-		Status         	: valid
-		IsTrial        	: False
-		ExpiresInDays  	: 165
+    <#
+    .SYNOPSIS
+        Gets version and license information for an EducateIT Server Service.
 
-	.NOTES  
-		Copyright: (c)2026 by EducateIT GmbH - http://educateit.ch - info@educateit.ch
-		Version		:	1.3
-		
-		History:
+    .PARAMETER ComputerName
+        The computer on which the service executable is installed. Defaults to the local computer.
+
+    .PARAMETER Name
+        The name of the service as it should appear in the report.
+
+    .PARAMETER ServerExePath
+        The path to the server executable on the target computer.
+
+    .EXAMPLE
+        Get-EitServerServiceInfo -Name "RaptorServer" -ServerExePath "C:\Program Files\EducateIT\Raptor\Raptor.exe"
+
+    .OUTPUTS
+        System.Management.Automation.PSCustomObject
+
+    .NOTES
+        Copyright: (c)2026 by EducateIT GmbH - http://educateit.ch - info@educateit.ch
+        Version: 1.4
+
+        History:
             V1.0 - 07.11.2021 - M.Trojahn - Initial creation
-			V1.1 - 17.11.2021 - M.Trojahn - Add Name parameter, required for reporting
-			V1.2 - 12.12.2023 - M.Trojahn - only use remoting if it is required
-			V1.3 - 18.03.2026 - M.Trojahn - Replace New-TemporaryFile by Get-Item ([System.IO.Path]::GetTempFilename()) for PS7 compatibility
-			
-    #>	
-	param(
-		[string]$ComputerName=$env:ComputerName,
-		[parameter(Mandatory = $true)][string]$Name,
-		[parameter(Mandatory = $true)][string]$ServerExePath
-	)
-	if ($ComputerName -eq $env:ComputerName) 
-	{
-		if (Test-Path $ServerExePath)
-		{
-			$tmpOutPut = Get-Item ([System.IO.Path]::GetTempFilename())
-			$dummy = Start-Process -FilePath $ServerExePath -ArgumentList "--license-status" -RedirectStandardOutput $tmpOutPut -PassThru -Wait
-			$LicData = Get-Content $tmpOutPut
-			if ($LicData -match "Licensed to:")
-			{
-				$tmp = $LicData[0] -split ': '
-				$LicensedTo = $tmp[1]
-				
-			}
-			else 
-			{
-				$LicensedTo = "n/a"
-			}
-			Remove-Item $tmpOutPut
-			
-			$tmpOutPut = Get-Item ([System.IO.Path]::GetTempFilename())
-			$dummy = Start-Process -FilePath $ServerExePath -ArgumentList "--license-status-json" -RedirectStandardOutput $tmpOutPut -PassThru -Wait
-				
-			$LicData = try { Get-Content $tmpOutPut | ConvertFrom-Json } catch { $null }
-			if ($LicData -eq $null)
-			{
-				$LicData = ([pscustomobject]@{LicensedTo="n/a";valid_license="n/a";Status="n/a";is_trial="n/a";expires_in_days="n/a"})
-			}
-			Remove-Item $tmpOutPut
-			$VersionInfo = $(Get-Item -Path $ServerExePath).VersionInfo
-			$ServerInfo += ([pscustomobject]@{ComputerName=$env:ComputerName;Name=$Name;ProductName=$VersionInfo.ProductName;ProductVersion=$VersionInfo.ProductVersion;LicensedTo=$LicensedTo;ValidLicense=$LicData.valid_license;Status=$LicData.status;IsTrial=$LicData.is_trial;ExpiresInDays=$LicData.expires_in_days})
-		}
-		else
-		{
-			$ServerInfo += ([pscustomobject]@{ComputerName=$env:ComputerName;Name=$Name;ProductName="";ProductVersion="";LicensedTo="";ValidLicense="";Status="";IsTrial="";ExpiresInDays=""})
-		}
-	}
-	else 
-	{
-		$ServerInfo = Invoke-Command -ComputerName $ComputerName -ScriptBlock {
-			$Name = $args[0]
-			$ServerExePath = $args[1]
-			if (Test-Path $ServerExePath)
-			{
-				$tmpOutPut = Get-Item ([System.IO.Path]::GetTempFilename())
-				$dummy = Start-Process -FilePath $ServerExePath -ArgumentList "--license-status" -RedirectStandardOutput $tmpOutPut -PassThru -Wait
-				$LicData = Get-Content $tmpOutPut
-				if ($LicData -match "Licensed to:")
-				{
-					$tmp = $LicData[0] -split ': '
-					$LicensedTo = $tmp[1]
-					
-				}
-				else 
-				{
-					$LicensedTo = "n/a"
-				}
-				Remove-Item $tmpOutPut
-				
-				$tmpOutPut = Get-Item ([System.IO.Path]::GetTempFilename())
-				$dummy = Start-Process -FilePath $ServerExePath -ArgumentList "--license-status-json" -RedirectStandardOutput $tmpOutPut -PassThru -Wait
-					
-				$LicData = try { Get-Content $tmpOutPut | ConvertFrom-Json } catch { $null }
-				if ($LicData -eq $null)
-				{
-					$LicData = ([pscustomobject]@{LicensedTo="n/a";valid_license="n/a";Status="n/a";is_trial="n/a";expires_in_days="n/a"})
-				}
-				Remove-Item $tmpOutPut
-				$VersionInfo = $(Get-Item -Path $ServerExePath).VersionInfo
-				$ServerInfo += ([pscustomobject]@{ComputerName=$env:ComputerName;Name=$Name;ProductName=$VersionInfo.ProductName;ProductVersion=$VersionInfo.ProductVersion;LicensedTo=$LicensedTo;ValidLicense=$LicData.valid_license;Status=$LicData.status;IsTrial=$LicData.is_trial;ExpiresInDays=$LicData.expires_in_days})
-			}
-			else
-			{
-				$ServerInfo += ([pscustomobject]@{ComputerName=$env:ComputerName;Name=$Name;ProductName="";ProductVersion="";LicensedTo="";ValidLicense="";Status="";IsTrial="";ExpiresInDays=""})
-			}
-			$ServerInfo
-		} -ArgumentList $Name, $ServerExePath
-	}	
-	return ([pscustomobject]@{ComputerName=$ServerInfo.ComputerName;Name=$ServerInfo.Name;ProductName=$ServerInfo.ProductName;ProductVersion=$ServerInfo.ProductVersion;LicensedTo=$ServerInfo.LicensedTo;ValidLicense=$ServerInfo.ValidLicense;Status=$ServerInfo.Status;IsTrial=$ServerInfo.IsTrial;ExpiresInDays=$ServerInfo.ExpiresInDays})
+            V1.1 - 17.11.2021 - M.Trojahn - Add Name parameter, required for reporting
+            V1.2 - 12.12.2023 - M.Trojahn - Only use remoting if it is required
+            V1.3 - 18.03.2026 - M.Trojahn - Replace New-TemporaryFile for PS7 compatibility
+            V1.4 - 27.11.2026 - M.Trojahn - Support license JSON with or without a Raptor version banner
+    #>
+    param(
+        [string]$ComputerName = $env:ComputerName,
+        [Parameter(Mandatory = $true)][string]$Name,
+        [Parameter(Mandatory = $true)][string]$ServerExePath
+    )
+
+    $getServerInfo =
+    {
+        param(
+            [string]$Name,
+            [string]$ServerExePath
+        )
+
+        function Get-LicenseOutput
+        {
+            param(
+                [string]$ExecutablePath,
+                [string]$Argument
+            )
+
+            $outputPath = $null
+            try
+            {
+                $outputPath = [System.IO.Path]::GetTempFileName()
+                Start-Process -FilePath $ExecutablePath -ArgumentList $Argument -RedirectStandardOutput $outputPath -Wait -ErrorAction Stop
+                Get-Content -LiteralPath $outputPath -Raw -ErrorAction Stop
+            }
+            catch
+            {
+                Write-Error -ErrorRecord $_
+            }
+            finally
+            {
+                if ($outputPath)
+                {
+                    Remove-Item -LiteralPath $outputPath -ErrorAction SilentlyContinue
+                }
+            }
+        }
+
+        $serverInfo = [pscustomobject]@{
+            ComputerName   = $env:ComputerName
+            Name           = $Name
+            ProductName    = ''
+            ProductVersion = ''
+            LicensedTo     = ''
+            ValidLicense   = ''
+            Status         = ''
+            IsTrial        = ''
+            ExpiresInDays  = ''
+        }
+
+        if (-not (Test-Path -LiteralPath $ServerExePath -PathType Leaf))
+        {
+            return $serverInfo
+        }
+
+        $versionInfo = (Get-Item -LiteralPath $ServerExePath).VersionInfo
+        $serverInfo.ProductName = $versionInfo.ProductName
+        $serverInfo.ProductVersion = $versionInfo.ProductVersion
+        $serverInfo.LicensedTo = 'n/a'
+        $serverInfo.ValidLicense = 'n/a'
+        $serverInfo.Status = 'n/a'
+        $serverInfo.IsTrial = 'n/a'
+        $serverInfo.ExpiresInDays = 'n/a'
+
+        $licenseText = Get-LicenseOutput -ExecutablePath $ServerExePath -Argument '--license-status'
+        $licensee = [regex]::Match([string]$licenseText, '(?im)^[ \t]*Licensed to:[ \t]*([^\r\n]*)')
+        if ($licensee.Success -and $licensee.Groups[1].Value.Trim())
+        {
+            $serverInfo.LicensedTo = $licensee.Groups[1].Value.Trim()
+        }
+
+        $licenseOutput = Get-LicenseOutput -ExecutablePath $ServerExePath -Argument '--license-status-json'
+        if ([string]::IsNullOrWhiteSpace($licenseOutput))
+        {
+            return $serverInfo
+        }
+
+        # The JSON object starts on its own line, with an optional banner above it.
+        $jsonMatch = [regex]::Match([string]$licenseOutput, '(?ms)^[ \t]*(\{.*)\z')
+        if ($jsonMatch.Success)
+        {
+            try
+            {
+                $licenseData = ConvertFrom-Json -InputObject $jsonMatch.Groups[1].Value -ErrorAction Stop
+                $serverInfo.ValidLicense = $licenseData.valid_license
+                $serverInfo.Status = $licenseData.status
+                $serverInfo.IsTrial = $licenseData.is_trial
+                $serverInfo.ExpiresInDays = $licenseData.expires_in_days
+            }
+            catch
+            {
+                Write-Verbose 'Could not parse license status JSON.'
+            }
+        }
+
+        $serverInfo
+    }
+
+    if ($ComputerName -eq $env:ComputerName)
+    {
+        return (& $getServerInfo $Name $ServerExePath)
+    }
+
+    $remoteInfo = Invoke-Command -ComputerName $ComputerName -ScriptBlock $getServerInfo -ArgumentList $Name, $ServerExePath
+
+    # Return the same report fields for local and remote calls.
+    [pscustomobject]@{
+        ComputerName   = $remoteInfo.ComputerName
+        Name           = $remoteInfo.Name
+        ProductName    = $remoteInfo.ProductName
+        ProductVersion = $remoteInfo.ProductVersion
+        LicensedTo     = $remoteInfo.LicensedTo
+        ValidLicense   = $remoteInfo.ValidLicense
+        Status         = $remoteInfo.Status
+        IsTrial        = $remoteInfo.IsTrial
+        ExpiresInDays  = $remoteInfo.ExpiresInDays
+    }
 }
-
-
-
