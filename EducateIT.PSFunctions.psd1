@@ -65,7 +65,8 @@
 #			V3.0.4.0 - 18.03.2026 - M. Trojahn - Replace New-TemporaryFile by Get-Item ([System.IO.Path]::GetTempFilename()) for PS7 compatibility
 #			V3.0.5.0 - 15.04.2026 - M. Trojahn - Add ServiceFunctions.ps1 --> adds Update-EitServiceAccount
 #			V3.0.6.0 - 21.08.2026 - M. Trojahn - Add new function Register-EitLicense
-#			V3.0.7.0 - 20.10.2026 - M. Trojahn - Add Optimization for  for EducateIT Raptor V4.48.0 - License System & ProxyServer parameter in Register-EitLicense
+#			V3.0.7.0 - 20.10.2026 - M. Trojahn - Add Optimization for EducateIT Raptor V4.48.0 - License System & ProxyServer parameter in Register-EitLicense
+#			V3.0.7.1 - 30.11.2026 - M. Trojahn - use optimization for EducateIT Raptor V4.48.0 also in function Get-EitServerServiceInfo
 #
 ###############################################################################################
 
@@ -75,7 +76,7 @@
 	# RootModule = ''
 
 	# Version number of this module.
-	ModuleVersion = '3.0.7.0'
+	ModuleVersion = '3.0.7.1'
 
 	# Supported PSEditions
 	# CompatiblePSEditions = @()
