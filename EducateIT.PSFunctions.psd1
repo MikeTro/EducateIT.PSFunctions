@@ -67,6 +67,7 @@
 #			V3.0.6.0 - 21.08.2026 - M. Trojahn - Add new function Register-EitLicense
 #			V3.0.7.0 - 20.10.2026 - M. Trojahn - Add Optimization for EducateIT Raptor V4.48.0 - License System & ProxyServer parameter in Register-EitLicense
 #			V3.0.7.1 - 30.11.2026 - M. Trojahn - use optimization for EducateIT Raptor V4.48.0 also in function Get-EitServerServiceInfo
+#			V3.0.7.2 - 22.12.2026 - M. Trojahn - Handle unsupported license arguments in function Get-EitServerServiceInfo
 #
 ###############################################################################################
 
@@ -76,7 +77,7 @@
 	# RootModule = ''
 
 	# Version number of this module.
-	ModuleVersion = '3.0.7.1'
+	ModuleVersion = '3.0.7.2'
 
 	# Supported PSEditions
 	# CompatiblePSEditions = @()

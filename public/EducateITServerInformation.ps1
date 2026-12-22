@@ -2,7 +2,7 @@
 # EducateITServerInformation.ps1
 # ===========================================================================
 # (c)2026 by EducateIT GmbH. http://educateit.ch/ info@educateit.ch
-# Version 1.4
+# Version 1.5
 #
 # Get the Versions from the executables
 # History:
@@ -13,6 +13,7 @@
 #	V1.2 - 12.12.2023 - M.Trojahn - only use remoting if it is required in function Get-EitServerServiceInfo
 #	V1.3 - 18.03.2026 - M.Trojahn - Replace New-TemporaryFile by Get-Item ([System.IO.Path]::GetTempFilename()) for PS7 compatibility
 #   V1.4 - 27.11.2026 - M.Trojahn - Support license JSON with or without a Raptor version banner in function Get-EitServerServiceInfo
+#   V1.5 - 22.12.2026 - M.Trojahn - Handle unsupported license arguments in function Get-EitServerServiceInfo
 # ===========================================================================
 
 
@@ -162,7 +163,7 @@ function Get-EitServerServiceInfo
 
     .NOTES
         Copyright: (c)2026 by EducateIT GmbH - http://educateit.ch - info@educateit.ch
-        Version: 1.4
+        Version: 1.5
 
         History:
             V1.0 - 07.11.2021 - M.Trojahn - Initial creation
@@ -170,6 +171,7 @@ function Get-EitServerServiceInfo
             V1.2 - 12.12.2023 - M.Trojahn - Only use remoting if it is required
             V1.3 - 18.03.2026 - M.Trojahn - Replace New-TemporaryFile for PS7 compatibility
             V1.4 - 27.11.2026 - M.Trojahn - Support license JSON with or without a Raptor version banner
+            V1.5 - 22.12.2026 - M.Trojahn - Handle unsupported license arguments
     #>
     param(
         [string]$ComputerName = $env:ComputerName,
@@ -192,11 +194,25 @@ function Get-EitServerServiceInfo
             )
 
             $outputPath = $null
+            $errorPath = $null
             try
             {
                 $outputPath = [System.IO.Path]::GetTempFileName()
-                Start-Process -FilePath $ExecutablePath -ArgumentList $Argument -RedirectStandardOutput $outputPath -Wait -ErrorAction Stop
-                Get-Content -LiteralPath $outputPath -Raw -ErrorAction Stop
+                $errorPath = [System.IO.Path]::GetTempFileName()
+                Start-Process -FilePath $ExecutablePath -ArgumentList $Argument -RedirectStandardOutput $outputPath -RedirectStandardError $errorPath -Wait -ErrorAction Stop
+                $stdout = Get-Content -LiteralPath $outputPath -Raw -ErrorAction Stop
+                $stderr = Get-Content -LiteralPath $errorPath -Raw -ErrorAction Stop
+                $unsupported = 'unknown command line argument "' + $Argument + '"'
+                if ($stdout -like "*$unsupported*" -or $stderr -like "*$unsupported*")
+                {
+                    Write-Verbose "$Name does not support $Argument."
+                    return [pscustomobject]@{ Supported = $false; Text = $null }
+                }
+                if (-not [string]::IsNullOrWhiteSpace($stderr))
+                {
+                    Write-Warning $stderr.Trim()
+                }
+                return [pscustomobject]@{ Supported = $true; Text = $stdout }
             }
             catch
             {
@@ -204,6 +220,10 @@ function Get-EitServerServiceInfo
             }
             finally
             {
+                if ($errorPath)
+                {
+                    Remove-Item -LiteralPath $errorPath -ErrorAction SilentlyContinue
+                }
                 if ($outputPath)
                 {
                     Remove-Item -LiteralPath $outputPath -ErrorAction SilentlyContinue
@@ -238,20 +258,24 @@ function Get-EitServerServiceInfo
         $serverInfo.ExpiresInDays = 'n/a'
 
         $licenseText = Get-LicenseOutput -ExecutablePath $ServerExePath -Argument '--license-status'
-        $licensee = [regex]::Match([string]$licenseText, '(?im)^[ \t]*Licensed to:[ \t]*([^\r\n]*)')
+        if ($licenseText -and -not $licenseText.Supported)
+        {
+            return $serverInfo
+        }
+        $licensee = [regex]::Match("$($licenseText.Text)", '(?im)^[ \t]*Licensed to:[ \t]*([^\r\n]*)')
         if ($licensee.Success -and $licensee.Groups[1].Value.Trim())
         {
             $serverInfo.LicensedTo = $licensee.Groups[1].Value.Trim()
         }
 
         $licenseOutput = Get-LicenseOutput -ExecutablePath $ServerExePath -Argument '--license-status-json'
-        if ([string]::IsNullOrWhiteSpace($licenseOutput))
+        if ([string]::IsNullOrWhiteSpace($licenseOutput.Text))
         {
             return $serverInfo
         }
 
         # The JSON object starts on its own line, with an optional banner above it.
-        $jsonMatch = [regex]::Match([string]$licenseOutput, '(?ms)^[ \t]*(\{.*)\z')
+        $jsonMatch = [regex]::Match([string]$licenseOutput.Text, '(?ms)^[ \t]*(\{.*)\z')
         if ($jsonMatch.Success)
         {
             try

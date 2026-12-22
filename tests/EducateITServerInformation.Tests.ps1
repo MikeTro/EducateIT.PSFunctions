@@ -54,6 +54,7 @@ Describe 'Get-EitServerServiceInfo' {
         $script:OutputPaths = [System.Collections.Generic.List[string]]::new()
         $script:LicenseText = "License status`r`n  LICENSED TO:  Example AG  `r`nMore details"
         $script:LicenseJson = ''
+        $script:LicenseError = ''
 
         Mock Invoke-Command { throw 'Unexpected remoting call' }
 
@@ -68,8 +69,10 @@ Describe 'Get-EitServerServiceInfo' {
 
         Mock Start-Process {
             $script:OutputPaths.Add($RedirectStandardOutput)
+            $script:OutputPaths.Add($RedirectStandardError)
             switch ($ArgumentList -join ' ') {
                 '--license-status' {
+                    [System.IO.File]::WriteAllText($RedirectStandardError, $script:LicenseError)
                     [System.IO.File]::WriteAllText($RedirectStandardOutput, $script:LicenseText)
                 }
                 '--license-status-json' {
@@ -86,6 +89,26 @@ Describe 'Get-EitServerServiceInfo' {
         }
     }
 
+    It 'skips JSON when the license argument is rejected on <Stream>' -TestCases @(
+        @{ Stream = 'stdout' }
+        @{ Stream = 'stderr' }
+    ) {
+        param($Stream)
+        $message = 'You added an unknown command line argument "--license-status". @ In command line arguments at argument number 2'
+        $script:LicenseText = ''
+        if ($Stream -eq 'stderr') { $script:LicenseError = $message }
+        else { $script:LicenseText = $message }
+
+        $result = Get-EitServerServiceInfo -Name 'Statistic Server' -ServerExePath $script:ExecutablePath -WarningAction Stop
+
+        $result.ProductVersion | Should -Be '3.0.7.0'
+        foreach ($field in $reportFields[4..8]) {
+            $result.$field | Should -Be 'n/a'
+        }
+        Should -Invoke Start-Process -Exactly -Times 1
+        Should -Invoke Start-Process -Exactly -Times 0 -ParameterFilter { $ArgumentList -contains '--license-status-json' }
+    }
+
     It 'returns an empty report when the executable is missing' {
         $missingPath = Join-Path $TestDrive 'missing.exe'
         $result = Get-EitServerServiceInfo -Name 'Raptor' -ServerExePath $missingPath
@@ -100,7 +123,7 @@ Describe 'Get-EitServerServiceInfo' {
         Should -Invoke Invoke-Command -Exactly -Times 0
     }
 
-    It 'reads product and license information locally and deletes both output files' {
+    It 'reads product and license information locally and deletes all redirected files' {
         $script:LicenseJson = '{"valid_license":true,"status":"active","is_trial":false,"expires_in_days":42}'
 
         $result = Get-EitServerServiceInfo -Name 'Raptor' -ServerExePath $script:ExecutablePath
@@ -127,7 +150,7 @@ Describe 'Get-EitServerServiceInfo' {
             $FilePath -eq $script:ExecutablePath -and $Wait -and
                 ($ArgumentList -join ' ') -eq '--license-status-json'
         }
-        $script:OutputPaths.Count | Should -Be 2
+        $script:OutputPaths.Count | Should -Be 4
         foreach ($path in $script:OutputPaths) {
             Test-Path -LiteralPath $path | Should -BeFalse
         }
